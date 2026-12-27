@@ -70,6 +70,15 @@ footer{display:flex;align-items:flex-end;gap:6px;background:var(--bar);padding:7
 #arch header b{flex:1}#arch header button{color:#fff}
 #archList{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:4px}
 #archList audio{max-width:100%}
+/* ===== Topo e barra de escrita sempre fixos (celular) ===== */
+html,body{position:fixed;inset:0;width:100%;overscroll-behavior:none}
+#app{position:fixed;top:0;left:0;right:0;height:100vh;height:100dvh}
+header,footer,#ctx,#up{flex:none}
+header,footer{touch-action:manipulation}
+header{touch-action:none}
+#msgs{min-height:0;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#msgs>*{flex-shrink:0}
+#text{overscroll-behavior:contain}
 </style>
 </head>
 <body>
@@ -161,7 +170,7 @@ $('lf').onsubmit=e=>{
   if(!n) return $('err').textContent='Informe seu nome.';
   if(p!==ACCESS_PASS&&p!==ADMIN_PASS) return $('err').textContent='Chave de acesso incorreta.';
   me=n; admin=p===ADMIN_PASS;
-  $('login').hidden=true; $('app').hidden=false;
+  $('login').hidden=true; $('app').hidden=false; document.activeElement.blur(); setTimeout(ajustar,300);
   $('who').textContent=me+(admin?' (admin)':'');
   $('bAdm').hidden=!admin;
   start();
@@ -490,6 +499,19 @@ $('archDel').onclick=()=>{
     db.ref('archive').remove().then(fecharArquivo).catch(falhou);
 };
 button();
+
+/* Ajusta o chat à área realmente visível (barra do navegador e teclado) */
+const vv=window.visualViewport;
+function ajustar(){
+  if(!vv||$('app').hidden) return;
+  const noFim=atEnd();
+  $('app').style.height=vv.height+'px';
+  $('app').style.top=vv.offsetTop+'px';
+  if(noFim) bottom();
+}
+if(vv){vv.addEventListener('resize',ajustar);vv.addEventListener('scroll',ajustar)}
+/* impede que arrastar o topo ou a barra mova a página inteira */
+document.querySelectorAll('#app>header,footer').forEach(x=>x.addEventListener('touchmove',e=>{if(e.target!==ta||ta.scrollHeight<=ta.clientHeight)e.preventDefault()},{passive:false}));
 </script>
 </body>
 </html>
