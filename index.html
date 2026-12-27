@@ -160,6 +160,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const ICON={mic:'M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.900V21h2v-3.100A7 7 0 0019 11z',send:'M2 21l21-9L2 3v7l15 2-15 2z'};
+const IMG=/\.(gif|png|jpe?g|webp)([?#]\S*)?$/i; /* links mostrados como imagem */
 const msgs=$('msgs'), ta=$('text'), data={};
 let me, admin=false, once=false, edit=null, reply=null, rec=null, playing=null, typingT;
 
@@ -209,7 +210,16 @@ const summary=m=>m.viewOnce?'① Visualização única':m.type==='text'?m.text:{
 const seen=k=>data[k].opened||localStorage.getItem('vo_'+me+'_'+k);
 
 function body(k,m){
-  if(m.type==='text') return '<span class="tx">'+esc(m.text).replace(/https?:\/\/[^\s<]+/g,u=>'<a href="'+u+'" target="_blank" rel="noopener">'+u+'</a>')+'</span>';
+  if(m.type==='text'){
+    const soImagem=/^https?:\/\/\S+$/.test(m.text)&&IMG.test(m.text);
+    return '<span class="tx">'+esc(m.text).replace(/https?:\/\/[^\s<]+/g,u=>{
+      const link='<a href="'+u+'" target="_blank" rel="noopener">'+u+'</a>';
+      if(!IMG.test(u)) return link;
+      /* se a imagem não carregar, o link continua aparecendo */
+      return '<a href="'+u+'" target="_blank" rel="noopener"'+(soImagem?' hidden':'')+'>'+u+'</a>'+
+        '<img class="link" src="'+u+'" alt="Imagem do link" referrerpolicy="no-referrer" onerror="this.previousSibling.hidden=false;this.remove()">';
+    })+'</span>';
+  }
   if(m.viewOnce&&!admin){
     const label={image:'Foto',video:'Vídeo',audio:'Áudio'}[m.type];
     return m.sender===me||seen(k)?'<div class="once">① '+(seen(k)?'Aberta':label)+'</div>':'<button class="once" data-open="'+k+'">① '+label+' · toque para abrir</button>';
@@ -251,6 +261,9 @@ function days(){
 }
 const atEnd=()=>msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight<120;
 const bottom=()=>msgs.scrollTop=msgs.scrollHeight;
+let colado=true; /* se estava no fim, continua no fim quando a imagem carrega */
+msgs.addEventListener('load',()=>{if(colado)bottom()},true);
+msgs.addEventListener('scroll',()=>colado=atEnd());
 msgs.onscroll=()=>$('down').hidden=atEnd();
 $('down').onclick=bottom;
 
@@ -283,7 +296,8 @@ msgs.oninput=e=>{const k=e.target.closest('.m').dataset.k;if(playing?.k===k&&isF
 let hold;
 msgs.onclick=e=>{
   const o=e.target.closest('[data-open]'), p=e.target.closest('[data-play]');
-  if(o) open(o.dataset.open);
+  if(e.target.matches('img.link')){$('box').innerHTML='<button aria-label="Fechar">✕</button><img src="'+esc(e.target.src)+'">';$('box').hidden=false}
+  else if(o) open(o.dataset.open);
   else if(p) play(p.dataset.play,p);
   else if(e.target.closest('.drop')){e.stopPropagation();menu(e.target.closest('.m').dataset.k,e.clientY)}
 };
