@@ -79,6 +79,14 @@ header{touch-action:none}
 #msgs{min-height:0;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 #msgs>*{flex-shrink:0}
 #text{overscroll-behavior:contain}
+/* ===== Letras e modo discreto (valores vêm do painel) ===== */
+.m .tx{font-size:var(--fs,15px);color:var(--cor,inherit)}.m .tx a{color:var(--cor,#027eb5)}
+#text{color:var(--cor,inherit)}
+.m .tx,.m .q,.m .who,.m img,.m video,.m .au,.m .once,#text,#ctxText{opacity:var(--vis,1)}
+#letras{right:8px;top:calc(56px + env(safe-area-inset-top));width:250px;padding:12px;gap:10px}
+#letras label{display:grid;gap:4px;font-size:13px}#letras input[type=range]{accent-color:var(--g2)}
+#capa{position:fixed;inset:0;z-index:30}
+#capaOlho{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;font-size:20px;opacity:.6;padding:6px}
 </style>
 </head>
 <body>
@@ -98,6 +106,7 @@ header{touch-action:none}
     <div class="av"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 100-8 4 4 0 000 8zm0 2c-3 0-8 1.500-8 4.500V20h16v-1.500c0-3-5-4.500-8-4.500z"/></svg></div>
     <div><b>Entregas</b><small id="status">conectando…</small></div>
     <small id="who"></small>
+    <button id="bEye" aria-label="Ocultar conversa" style="font-size:20px">👁️</button>
     <button id="bTheme" aria-label="Mudar tema" style="color:#fff;font-size:20px">🎨</button>
     <button id="bAdm" aria-label="Opções do administrador" style="color:#fff;font-size:22px" hidden>⋮</button>
   </header>
@@ -107,6 +116,13 @@ header{touch-action:none}
   <div id="ctx" hidden><div class="q" id="ctxText"></div><button id="ctxX" aria-label="Cancelar">✕</button></div>
   <div class="pop" id="emo" hidden></div>
   <div class="pop" id="theme" hidden></div>
+  <div class="pop" id="letras" hidden>
+    <label>Cor da letra <input type="color" id="lCor"></label>
+    <label>Tamanho da letra <input type="range" id="lTam" min="11" max="28"></label>
+    <label>Visibilidade no modo discreto <input type="range" id="lVis" min="4" max="60"></label>
+    <button id="lDisc"></button>
+    <button id="lReset">↺ Voltar ao padrão</button>
+  </div>
   <div class="pop" id="adm" hidden>
     <button id="aArq">📦 Arquivar conversa</button>
     <button id="aVer">🗂️ Ver arquivadas</button>
@@ -142,6 +158,20 @@ header{touch-action:none}
   </footer>
 </div>
 <div id="box" hidden></div>
+
+<!-- Tela de disfarce: aparece ao tocar no olhinho -->
+<div id="capa" hidden>
+  <div style="height:100%;display:grid;place-items:center;padding:20px;background:linear-gradient(var(--hd) 35%,var(--bar) 35%)">
+    <div style="width:100%;max-width:360px;background:var(--card);padding:28px;border-radius:14px;box-shadow:0 4px 18px #0002;display:grid;gap:14px">
+      <h2>Gerenciador de entregas</h2>
+      <input placeholder="Seu nome" autocomplete="off" style="border-bottom:2px solid var(--g2);padding:10px 2px">
+      <input type="password" placeholder="Chave de acesso" autocomplete="off" style="border-bottom:2px solid var(--g2);padding:10px 2px">
+      <p id="capaErro" style="color:#c62828;font-size:13px;min-height:16px"></p>
+      <button id="capaEntrar" style="background:var(--g2);color:#fff;border-radius:24px;padding:12px;font-weight:600">Entrar</button>
+    </div>
+  </div>
+  <button id="capaOlho" aria-label="Voltar">👁️</button>
+</div>
 
 <script>
 firebase.initializeApp({
@@ -200,7 +230,7 @@ function start(){
 }
 function markRead(k){
   const m=data[k];
-  if(m&&m.sender!==me&&!m.read&&!document.hidden) ref.child(k).update({read:true});
+  if(m&&m.sender!==me&&!m.read&&!document.hidden&&$('capa').hidden) ref.child(k).update({read:true});
 }
 document.addEventListener('visibilitychange',()=>Object.keys(data).forEach(markRead));
 
@@ -326,7 +356,7 @@ function menu(k,y){
   box.style.top=Math.max(60,Math.min(y,h-box.offsetHeight-10))+'px';
   box.style[mine?'right':'left']='24px';
 }
-document.addEventListener('click',e=>{if(!e.target.closest('.pop,#bEmo,#bAtt,#bTheme,#bAdm'))closePops()});
+document.addEventListener('click',e=>{if(!e.target.closest('.pop,#bEmo,#bAtt,#bTheme,#bAdm,#bEye'))closePops()});
 
 /* Digitação e envio */
 function context(t){$('ctx').hidden=false;$('ctxText').textContent=t;ta.focus()}
@@ -393,6 +423,48 @@ Object.entries(TEMAS).forEach(([k,n])=>{
   $('theme').appendChild(b);
 });
 $('bTheme').onclick=()=>$('theme').hidden=!$('theme').hidden;
+
+/* ===== LETRAS E MODO DISCRETO (salvo em cada aparelho) ===== */
+const LETRAS_PADRAO={cor:'',tam:15,vis:15,discreto:false}; // cor '' = cor do tema; vis = % visível
+let letras={...LETRAS_PADRAO};
+try{Object.assign(letras,JSON.parse(localStorage.getItem('chat_letras')))}catch(e){}
+function aplicarLetras(){
+  const st=document.documentElement.style;
+  letras.cor?st.setProperty('--cor',letras.cor):st.removeProperty('--cor');
+  st.setProperty('--fs',letras.tam+'px');
+  st.setProperty('--vis',letras.discreto?letras.vis/100:1);
+  $('lCor').value=letras.cor||'#111b21'; $('lTam').value=letras.tam; $('lVis').value=letras.vis;
+  /* DESATIVADO: $('bEye').textContent=letras.discreto?'🙈':'👁️'; */
+  $('lDisc').textContent=letras.discreto?'🙈 Modo discreto: ligado':'👁️ Modo discreto: desligado';
+  try{localStorage.setItem('chat_letras',JSON.stringify(letras))}catch(e){}
+}
+$('lCor').oninput=e=>{letras.cor=e.target.value;aplicarLetras()};
+$('lTam').oninput=e=>{letras.tam=+e.target.value;aplicarLetras()};
+$('lVis').oninput=e=>{letras.vis=+e.target.value;letras.discreto=true;aplicarLetras()};
+$('lReset').onclick=()=>{letras={...LETRAS_PADRAO};aplicarLetras()};
+$('lDisc').onclick=()=>{letras.discreto=!letras.discreto;aplicarLetras()};
+/* DESATIVADO: $('bEye').onclick=()=>{letras.discreto=!letras.discreto;aplicarLetras()}; */
+
+/* ===== DISFARCE: o chat continua por baixo, no mesmo ponto ===== */
+function disfarcar(ligar){
+  if(ligar){
+    stopRec(false); closePops(); document.activeElement.blur();
+    document.querySelectorAll('audio,video').forEach(m=>m.pause()); playing?.a.pause();
+    db.ref('typing/'+userKey()).remove();
+  }
+  $('capa').querySelectorAll('input').forEach(i=>i.value=''); $('capaErro').textContent='';
+  $('capa').hidden=!ligar;
+  $('app').style.visibility=ligar?'hidden':'';
+  if(!ligar) Object.keys(data).forEach(markRead);
+}
+$('bEye').onclick=()=>disfarcar(true);
+$('capaOlho').onclick=()=>disfarcar(false);
+$('capaEntrar').onclick=()=>$('capaErro').textContent='Chave de acesso incorreta.';
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&me)disfarcar($('capa').hidden)}); // atalho no PC
+const abrir=document.createElement('button'); abrir.textContent='🔤 Letras e privacidade';
+abrir.onclick=()=>{$('theme').hidden=true;$('letras').hidden=false};
+$('theme').appendChild(abrir);
+aplicarLetras();
 '😀 😂 😍 🥰 😘 😉 😎 🤔 😅 😢 😭 😡 👍 👎 👏 🙏 💪 👌 🤝 ❤️ 🔥 🎉 ✅ 🚚'.split(' ').forEach(x=>{
   const b=document.createElement('button');b.textContent=x;
   b.onclick=()=>{ta.setRangeText(x,ta.selectionStart,ta.selectionEnd,'end');grow()};
